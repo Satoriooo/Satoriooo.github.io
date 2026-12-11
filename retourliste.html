@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Warenflussliste 音声カウント</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #121212;
+    --surface: #1e1e1e;
+    --surface-2: #2c2c2c;
+    --primary: #bb86fc;
+    --secondary: #03dac6;
+    --danger: #cf6679;
+    --text: #e0e0e0;
+    --text-muted: #9e9e9e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background: var(--bg); color: var(--text); padding-bottom: 100px; }
+  header { background: var(--surface); padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; position: sticky; top: 0; z-index: 100; }
+  header h1 { font-size: 1.05rem; font-weight: 600; }
+  .icon-btn { background: var(--surface-2); color: var(--text); border: none; padding: 8px 12px; border-radius: 8px; font-size: 0.85rem; cursor: pointer; }
+  
+  .container { padding: 16px; max-width: 600px; margin: 0 auto; }
+  
+  /* 録音コントロール */
+  .record-card { background: var(--surface); border-radius: 16px; padding: 20px; text-align: center; margin-bottom: 16px; border: 1px solid #333; }
+  .rec-btn { width: 84px; height: 84px; border-radius: 50%; border: none; background: var(--danger); color: white; font-size: 1rem; font-weight: bold; cursor: pointer; box-shadow: 0 4px 15px rgba(207, 102, 121, 0.4); transition: transform 0.15s; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; }
+  .rec-btn.recording { animation: pulse 1.2s infinite; background: #ff1744; }
+  @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.08); } 100% { transform: scale(1); } }
+  .status-text { margin-top: 12px; font-size: 0.9rem; color: var(--text-muted); min-height: 1.4em; }
+  
+  /* 検索・フィルター */
+  .search-bar { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #333; background: var(--surface); color: var(--text); font-size: 1rem; margin-bottom: 12px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tab { flex: 1; padding: 10px; text-align: center; background: var(--surface); border-radius: 8px; font-size: 0.85rem; cursor: pointer; border: 1px solid transparent; }
+  .tab.active { border-color: var(--primary); color: var(--primary); font-weight: bold; }
+
+  /* リストアイテム */
+  .item-list { display: flex; flex-direction: column; gap: 8px; }
+  .item-row { background: var(--surface); padding: 12px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; border-left: 4px solid transparent; }
+  .item-row.has-qty { border-left-color: var(--secondary); background: #1a2625; }
+  .item-info { flex: 1; padding-right: 8px; }
+  .item-art { font-size: 0.75rem; color: var(--text-muted); }
+  .item-name { font-size: 0.95rem; font-weight: 500; margin-top: 2px; }
+  .qty-controls { display: flex; align-items: center; gap: 10px; }
+  .qty-btn { width: 38px; height: 38px; border-radius: 8px; border: none; background: var(--surface-2); color: var(--text); font-size: 1.3rem; font-weight: bold; cursor: pointer; }
+  .qty-btn:active { background: #444; }
+  .qty-val { min-width: 28px; text-align: center; font-size: 1.15rem; font-weight: bold; color: var(--secondary); }
+
+  /* フッターアクション */
+  .bottom-bar { position: fixed; bottom: 0; left: 0; right: 0; background: var(--surface); padding: 12px 16px; border-top: 1px solid #333; display: flex; gap: 10px; z-index: 100; }
+  .btn-primary { flex: 1; background: var(--primary); color: #000; border: none; padding: 14px; border-radius: 10px; font-size: 1rem; font-weight: bold; cursor: pointer; }
+  .btn-secondary { background: var(--surface-2); color: var(--text); border: none; padding: 14px; border-radius: 10px; font-size: 0.9rem; cursor: pointer; }
+
+  /* モーダル */
+  .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 200; overflow-y: auto; padding: 20px 16px; }
+  .modal.open { display: block; }
+  .modal-content { background: var(--surface); border-radius: 16px; padding: 20px; max-width: 500px; margin: 0 auto; }
+  .modal h2 { font-size: 1.1rem; margin-bottom: 16px; }
+  .form-group { margin-bottom: 16px; }
+  .form-group label { display: block; font-size: 0.85rem; color: var(--text-muted); margin-bottom: 6px; }
+  .form-group input[type="text"], .form-group input[type="password"] { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #444; background: var(--bg); color: var(--text); }
+  .cal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .cal-grid input { width: 100%; padding: 8px; background: var(--bg); border: 1px solid #444; color: var(--text); border-radius: 6px; }
+  .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 0.7rem; background: #333; margin-left: 6px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🥖 Warenflussliste AI</h1>
+  <div>
+    <button class="icon-btn" onclick="openSettings()">⚙️ 設定・画像登録</button>
+  </div>
+</header>
+
+<div class="container">
+  <div class="record-card">
+    <button id="recBtn" class="rec-btn" onclick="toggleRecording()">
+      <span id="recIcon">🎙️</span>
+      <span id="recLabel" style="font-size:0.75rem; margin-top:4px;">録音開始</span>
+    </button>
+    <div id="statusText" class="status-text">ボタンを押して商品名と個数を一気に話してください</div>
+  </div>
+
+  <input type="text" id="searchInput" class="search-bar" placeholder="商品名・番号で検索して手動追加..." oninput="renderList()">
+
+  <div class="tabs">
+    <div class="tab active" id="tabEntered" onclick="setTab('entered')">入力済み (<span id="enteredCount">0</span>)</div>
+    <div class="tab" id="tabP1" onclick="setTab('p1')">表面 (Bäckerei/Konditorei)</div>
+    <div class="tab" id="tabP2" onclick="setTab('p2')">裏面 (Snacks/Imbiss)</div>
+  </div>
+
+  <div id="itemList" class="item-list"></div>
+</div>
+
+<div class="bottom-bar">
+  <button class="btn-secondary" onclick="clearAll()">リセット</button>
+  <button class="btn-primary" onclick="generatePDF()">📄 PDFを作成・保存</button>
+</div>
+
+<!-- 設定モーダル -->
+<div id="settingsModal" class="modal">
+  <div class="modal-content">
+    <h2>⚙️ 初期設定 & テンプレート管理</h2>
+    
+    <div class="form-group">
+      <label>Gemini API キー (必須)</label>
+      <input type="password" id="apiKeyInput" placeholder="AIzaSy...">
+    </div>
+
+    <div class="form-group">
+      <label>用紙画像 - 表面 (1ページ目) <span id="p1Status" class="badge">未登録</span></label>
+      <input type="file" accept="image/*" onchange="saveTemplateImage(1, this)">
+    </div>
+
+    <div class="form-group">
+      <label>用紙画像 - 裏面 (2ページ目) <span id="p2Status" class="badge">未登録</span></label>
+      <input type="file" accept="image/*" onchange="saveTemplateImage(2, this)">
+    </div>
+
+    <hr style="border-color:#333; margin: 16px 0;">
+    <h3 style="font-size:0.95rem; margin-bottom:10px;">📐 印字位置の微調整 (mm単位)</h3>
+    <p style="font-size:0.75rem; color:var(--text-muted); margin-bottom:10px;">テストPDFを見て数字が枠からズレる場合はここで調整します。</p>
+    
+    <div class="cal-grid">
+      <div class="form-group">
+        <label>左列 X座標 (mm)</label>
+        <input type="number" step="0.5" id="calLeftX">
+      </div>
+      <div class="form-group">
+        <label>右列 X座標 (mm)</label>
+        <input type="number" step="0.5" id="calRightX">
+      </div>
+      <div class="form-group">
+        <label>1行目 Y座標 (mm)</label>
+        <input type="number" step="0.5" id="calTopY">
+      </div>
+      <div class="form-group">
+        <label>1行の高さ (mm)</label>
+        <input type="number" step="0.05" id="calRowH">
+      </div>
+    </div>
+
+    <div style="display:flex; gap:10px; margin-top:16px;">
+      <button class="btn-secondary" style="flex:1" onclick="resetCalibration()">位置を初期値に戻す</button>
+      <button class="btn-primary" style="flex:1" onclick="saveSettings()">保存して閉じる</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ==========================================
+// 全商品マスターデータ (page: 1=表/2=裏, col: 0=左列/1=右列, row: 0始まりの行インデックス)
+// ==========================================
+const PRODUCTS = [
+  // --- PAGE 1 LEFT (Bäckerei) ---
+  { id: "128", name: "Aboriginesweckerl (TK: 412)", p: 1, c: 0, r: 1 },
+  { id: "60", name: "Baguette (TK:430)", p: 1, c: 0, r: 2 },
+  { id: "812", name: "Bauernlaib KILO!!! *", p: 1, c: 0, r: 3 },
+  { id: "8057", name: "BIO Bagett", p: 1, c: 0, r: 4 },
+  { id: "498", name: "BIO Graham", p: 1, c: 0, r: 5 },
+  { id: "8439", name: "BIO Handsemmel", p: 1, c: 0, r: 6 },
+  { id: "504", name: "BIO Mohnstriezerl", p: 1, c: 0, r: 7 },
+  { id: "528", name: "BIO Mürbes Kipferl", p: 1, c: 0, r: 8 },
+  { id: "34", name: "BIO-Almlaib", p: 1, c: 0, r: 9 },
+  { id: "8049", name: "Bio-Bauernciabatta KILO!!! *", p: 1, c: 0, r: 10 },
+  { id: "509", name: "BIO-Bergsteiger KILO!!! *", p: 1, c: 0, r: 11 },
+  { id: "13102", name: "Bio-Christophsbrot (TK:HB: 8094)", p: 1, c: 0, r: 12 },
+  { id: "810", name: "Bio-Dinkelbrot", p: 1, c: 0, r: 13 },
+  { id: "523", name: "Bio-Dinkelweckerl", p: 1, c: 0, r: 14 },
+  { id: "13115", name: "Bio-Einkorn-LeinsamenBrot", p: 1, c: 0, r: 15 },
+  { id: "332", name: "Bio-Frankenbrot", p: 1, c: 0, r: 16 },
+  { id: "516", name: "Bio-Johanns-Brot KILO !!! *", p: 1, c: 0, r: 17 },
+  { id: "1931", name: "Bio-Kärntner-Brot KILO !!! *", p: 1, c: 0, r: 18 },
+  { id: "499", name: "Bio-Karottenciabatta (TK: 405)", p: 1, c: 0, r: 19 },
+  { id: "538", name: "Bio-Kornspitz (TK:407)", p: 1, c: 0, r: 20 },
+  { id: "1925", name: "Bio-Pain Provencial", p: 1, c: 0, r: 21 },
+  { id: "316", name: "Bio-Roggen Pur (TK:896)", p: 1, c: 0, r: 22 },
+  { id: "8149", name: "Bio-Roggenweckerl Pur", p: 1, c: 0, r: 23 },
+  { id: "13113", name: "Bio-Ur-Roggenbrot", p: 1, c: 0, r: 24 },
+  { id: "502", name: "Bio-Salzstangerl (TK:2482)", p: 1, c: 0, r: 25 },
+  { id: "1919", name: "Bio-Semmel (TK:2481)", p: 1, c: 0, r: 26 },
+  { id: "1921", name: "Bio-Sesamgraham", p: 1, c: 0, r: 27 },
+  { id: "330", name: "Bio-Sonnenblumenbrot", p: 1, c: 0, r: 28 },
+  { id: "539", name: "Bio-Sonnenlaberl (TK:420)", p: 1, c: 0, r: 29 },
+  { id: "336", name: "Bio-Vollkornbrot", p: 1, c: 0, r: 30 },
+  { id: "835", name: "Bio-Vollkorneck", p: 1, c: 0, r: 31 },
+  { id: "14161", name: "Bio-Wachauer", p: 1, c: 0, r: 32 },
+  { id: "1967", name: "Bio-Wiedebaguette (TK:HB 1967)", p: 1, c: 0, r: 33 },
+  { id: "13117", name: "Bio-Wiederbrot (TK:HB 13180)", p: 1, c: 0, r: 34 },
+  { id: "1961", name: "Bio-Wiederweckerl (TK:HB 13181)", p: 1, c: 0, r: 35 },
+  { id: "79", name: "Briochekipferl", p: 1, c: 0, r: 36 },
+  { id: "1916", name: "Butterstriezel mit Mandeln", p: 1, c: 0, r: 37 },
+  { id: "54", name: "Ciabatta klein", p: 1, c: 0, r: 38 },
+  { id: "643", name: "Dachsteinbrot (TK:HB 461)", p: 1, c: 0, r: 39 },
+  { id: "13086", name: "Dachsteinweckerl", p: 1, c: 0, r: 40 },
+  { id: "1880", name: "Dinkel-Erdäpfelbrot 500g", p: 1, c: 0, r: 41 },
+  { id: "1816", name: "Dinkel-Erdäpfel Wandl 350g", p: 1, c: 0, r: 42 },
+  { id: "543", name: "Einkorn-Dinkelbrot", p: 1, c: 0, r: 43 },
+  { id: "64", name: "Finnenbrot", p: 1, c: 0, r: 44 },
+  { id: "249", name: "Gastrotoast", p: 1, c: 0, r: 45 },
+  { id: "1934", name: "Kartoffelbrot 470g", p: 1, c: 0, r: 46 },
+  { id: "345", name: "Kürbiskernbrot", p: 1, c: 0, r: 47 },
+  { id: "309", name: "KürbisPower Weckerl", p: 1, c: 0, r: 48 },
+  { id: "1933", name: "Laugenbrezel 130g (TK:1933)", p: 1, c: 0, r: 49 },
+  { id: "241", name: "Laugenkipferl", p: 1, c: 0, r: 50 },
+  { id: "13458", name: "Laugenstangerl (TK: 13458)", p: 1, c: 0, r: 51 },
+  { id: "18", name: "Mischbrot 0,5kg (TK:HB:8295)", p: 1, c: 0, r: 52 },
+  { id: "19", name: "Mischbrot 1kg", p: 1, c: 0, r: 53 },
+  { id: "29", name: "Müslistangerl", p: 1, c: 0, r: 54 },
+  { id: "41", name: "Nussbrot 500g", p: 1, c: 0, r: 55 },
+  { id: "1887", name: "Nussspitz", p: 1, c: 0, r: 56 },
+
+  // --- PAGE 1 RIGHT (Bäckerei cont. & Konditorei) ---
+  { id: "350", name: "Olivenbrot (TK:490)", p: 1, c: 1, r: 0 },
+  { id: "8285", name: "Olivenstangerl (8281 TK:HB:Olivenstangerl)", p: 1, c: 1, r: 1 },
+  { id: "8475", name: "Pierres Croissant", p: 1, c: 1, r: 2 },
+  { id: "13455", name: "Proteinweckerl", p: 1, c: 1, r: 3 },
+  { id: "21", name: "Roggenbrot 0,5kg (TK:HB 8296)", p: 1, c: 1, r: 4 },
+  { id: "20", name: "Roggenbrot 1 kg", p: 1, c: 1, r: 5 },
+  { id: "13103_p1", name: "Roggen-Buchweizen Brot (TK:HB: 8142)", p: 1, c: 1, r: 6 },
+  { id: "917", name: "Rosini", p: 1, c: 1, r: 7 },
+  { id: "17", name: "Sandwich", p: 1, c: 1, r: 8 },
+  { id: "49", name: "Schinkenpariser", p: 1, c: 1, r: 9 },
+  { id: "23", name: "Schweizer 1 kg (HB:949)", p: 1, c: 1, r: 10 },
+  { id: "13112", name: "SonnenVit 400g", p: 1, c: 1, r: 11 },
+  { id: "76", name: "Striezel 0,3 Butter", p: 1, c: 1, r: 12 },
+  { id: "176", name: "Striezel 0,3 m. Zucker", p: 1, c: 1, r: 13 },
+  { id: "75", name: "Striezel 0,5 Butter", p: 1, c: 1, r: 14 },
+  // Konditorei
+  { id: "101", name: "Apfelkuchen", p: 1, c: 1, r: 24 },
+  { id: "220", name: "Apfelschnecke", p: 1, c: 1, r: 25 },
+  { id: "95", name: "Apfelstrudel Stk.", p: 1, c: 1, r: 26 },
+  { id: "299", name: "Apfeltasche (TK:452)", p: 1, c: 1, r: 27 },
+  { id: "1881", name: "Bananenmuffin", p: 1, c: 1, r: 28 },
+  { id: "124", name: "Bisk. Roulade", p: 1, c: 1, r: 29 },
+  { id: "91", name: "Cremekapfen", p: 1, c: 1, r: 30 },
+  { id: "1971", name: "Dinkel Cranberry Spitz", p: 1, c: 1, r: 31 },
+  { id: "13435", name: "Dinkel Himbeer Puddingtascherl", p: 1, c: 1, r: 32 },
+  { id: "1968", name: "Dinkel Sauerteig Muffin mit Heidelbeeren", p: 1, c: 1, r: 33 },
+  { id: "9132", name: "Dinkelvollkorn Butterkekse", p: 1, c: 1, r: 34 },
+  { id: "282", name: "Donut Zimt", p: 1, c: 1, r: 35 },
+  { id: "920", name: "Erdbeercroissant", p: 1, c: 1, r: 36 },
+  { id: "12944", name: "Himbeerkrapfen", p: 1, c: 1, r: 37 },
+  { id: "184", name: "Italiener", p: 1, c: 1, r: 38 },
+  { id: "102", name: "Jourkrapfen", p: 1, c: 1, r: 39 },
+  { id: "181", name: "Krapfen (TK:14005)", p: 1, c: 1, r: 40 },
+  { id: "72", name: "Marmorgugelhupf", p: 1, c: 1, r: 41 },
+  { id: "97", name: "Mohnbeugel", p: 1, c: 1, r: 42 },
+  { id: "13026", name: "Mohn-Schnecke", p: 1, c: 1, r: 43 },
+  { id: "66", name: "Mohnstrudel", p: 1, c: 1, r: 44 },
+  { id: "837", name: "Mozartkuchen", p: 1, c: 1, r: 45 },
+  { id: "292", name: "Muffin Schoko", p: 1, c: 1, r: 46 },
+  { id: "13447", name: "No Schoko Stangerl", p: 1, c: 1, r: 47 },
+  { id: "12945", name: "Nougatkrapfen", p: 1, c: 1, r: 48 },
+  { id: "98", name: "Nussbeugel", p: 1, c: 1, r: 49 },
+  { id: "250", name: "Nussecke", p: 1, c: 1, r: 50 },
+  { id: "65", name: "Nussstrudel", p: 1, c: 1, r: 51 },
+  { id: "185", name: "Oma's Nusskipferl (TK:435)", p: 1, c: 1, r: 52 },
+  { id: "1939", name: "Orangenkuchen NEU", p: 1, c: 1, r: 53 },
+  { id: "13022", name: "Pistazien Croissant", p: 1, c: 1, r: 54 },
+  { id: "12942", name: "Pistazienkrapfen", p: 1, c: 1, r: 55 },
+
+  // --- PAGE 2 LEFT ---
+  { id: "12936", name: "Powidl-Mohn-Krapfen", p: 2, c: 0, r: 0 },
+  { id: "109", name: "Punschwürfel", p: 2, c: 0, r: 1 },
+  { id: "901", name: "Rahmtascherl (TK:442)", p: 2, c: 0, r: 2 },
+  { id: "197", name: "Sacherwürfel", p: 2, c: 0, r: 3 },
+  { id: "86", name: "Sandmasse Zwetschke", p: 2, c: 0, r: 4 },
+  { id: "12937", name: "Schoko-Bananenkrapfen", p: 2, c: 0, r: 5 },
+  { id: "253", name: "Schokocroissant", p: 2, c: 0, r: 6 },
+  { id: "280", name: "Schokodonut", p: 2, c: 0, r: 7 },
+  { id: "287", name: "Streuselkuchen Marille", p: 2, c: 0, r: 8 },
+  { id: "83", name: "Topfengolatsche (TK:400)", p: 2, c: 0, r: 9 },
+  { id: "8434", name: "Topfen-Mohn-Kuchen Zwetschke", p: 2, c: 0, r: 10 },
+  { id: "127", name: "Topfenstange o. Rosinen", p: 2, c: 0, r: 11 },
+  { id: "68", name: "Topfenstrudel Stk.", p: 2, c: 0, r: 12 },
+  { id: "225", name: "Vanilleschnecke", p: 2, c: 0, r: 13 },
+  { id: "84", name: "Zimt-Nusschnecke", p: 2, c: 0, r: 14 },
+  { id: "396", name: "Zwetschken Eck vegan", p: 2, c: 0, r: 15 },
+  // Pierre Mehlspeisen
+  { id: "749", name: "TK:Nougatschnitte", p: 2, c: 0, r: 23 },
+  { id: "8238", name: "TK:Topfenrolle", p: 2, c: 0, r: 24 },
+  { id: "13149", name: "Schoko Haselnuss Kuppel", p: 2, c: 0, r: 25 },
+  { id: "13416", name: "Dirndlkardinalschnitte", p: 2, c: 0, r: 26 },
+  // Feierabend Sortiment
+  { id: "8493", name: "BIO Feierabendwecken *", p: 2, c: 0, r: 31 },
+  { id: "13102_p2", name: "BIO-Christoph Brot 500g", p: 2, c: 0, r: 32 },
+  { id: "8097", name: "BIO-Walnusskrone", p: 2, c: 0, r: 33 },
+  { id: "13103_p2", name: "TK:HB Rogg. Buchweizenbrot", p: 2, c: 0, r: 34 },
+  { id: "13108", name: "Wr. Mischung", p: 2, c: 0, r: 35 },
+  // Grab' n' Go
+  { id: "4254", name: "Kürbis-Mango-Suppe im Glas", p: 2, c: 0, r: 40 },
+  { id: "4265", name: "Marokk. Kichererbseneintopf im Glas", p: 2, c: 0, r: 41 },
+  { id: "4269", name: "Pikante Paradeisersuppe im Glas", p: 2, c: 0, r: 42 },
+  { id: "4279", name: "Gulasch vom Donaurind", p: 2, c: 0, r: 43 },
+  { id: "10095", name: "Süßkartoffel-Ingwer Suppe", p: 2, c: 0, r: 44 },
+  { id: "10096", name: "Rote Rüben Apfel Suppe", p: 2, c: 0, r: 45 },
+  // Imbiss und Salate
+  { id: "8612", name: "Auflage Mozzarella", p: 2, c: 0, r: 51 },
+  { id: "8189", name: "Auflage Prosciutto", p: 2, c: 0, r: 52 },
+  { id: "12898", name: "Auflage Salami/Pfefferoni", p: 2, c: 0, r: 53 },
+  { id: "8609", name: "Auflage Schinken/Käse", p: 2, c: 0, r: 54 },
+
+  // --- PAGE 2 RIGHT ---
+  { id: "1852", name: "Baguette Mozarella", p: 2, c: 1, r: 0 },
+  { id: "1851", name: "Baguette Schinken/Käse", p: 2, c: 1, r: 1 },
+  { id: "1843", name: "Baguette Salami Pfefferoni", p: 2, c: 1, r: 2 },
+  { id: "657", name: "Balsamico Dressing", p: 2, c: 1, r: 3 },
+  { id: "1647", name: "Becher Kren", p: 2, c: 1, r: 4 },
+  { id: "1616", name: "Becher Schnittlauch", p: 2, c: 1, r: 5 },
+  { id: "8067", name: "Bio Cous Cous Salat", p: 2, c: 1, r: 6 },
+  { id: "1953", name: "BIO Lauenring mit Bio Butter", p: 2, c: 1, r: 7 },
+  { id: "8079", name: "BIO Tofu Snack", p: 2, c: 1, r: 8 },
+  { id: "1713", name: "BIO Handsemmel mit Eiaufstich", p: 2, c: 1, r: 9 },
+  { id: "1868", name: "BIO Wiederbaguette Mozzarella", p: 2, c: 1, r: 10 },
+  { id: "1867", name: "BIO Wiederbaguette Schin/Käse", p: 2, c: 1, r: 11 },
+  { id: "1864", name: "BIO Wiederbaguette Salami Pfefferoni", p: 2, c: 1, r: 12 },
+  { id: "1957", name: "Brie-Nussspitz", p: 2, c: 1, r: 13 },
+  { id: "737", name: "Chefsalat", p: 2, c: 1, r: 14 },
+  { id: "1946", name: "Chicken-Laugensnack", p: 2, c: 1, r: 15 },
+  { id: "719", name: "Ciabatta-Prosciutto", p: 2, c: 1, r: 16 },
+  { id: "8851", name: "Concerto Frischkäse", p: 2, c: 1, r: 17 },
+  { id: "13456", name: "Ei-Snack mit Avocadocreme", p: 2, c: 1, r: 18 },
+  { id: "740", name: "Extrawurst (1 Stk)", p: 2, c: 1, r: 19 },
+  { id: "706", name: "Extrawurstsemmel", p: 2, c: 1, r: 20 },
+  { id: "728", name: "Frenchdressing", p: 2, c: 1, r: 21 },
+  { id: "612", name: "Gemüse-Karottenciab.", p: 2, c: 1, r: 22 },
+  { id: "13098", name: "Gemüseweckerl vegan", p: 2, c: 1, r: 23 },
+  { id: "10285", name: "Handsemmel m. Beinschinken", p: 2, c: 1, r: 24 },
+  { id: "7693", name: "Hühnerschnitzelsemmel", p: 2, c: 1, r: 25 },
+  { id: "1947", name: "Jausenkornspitz mit Putenschinken", p: 2, c: 1, r: 26 },
+  { id: "727", name: "Joghurtdressing", p: 2, c: 1, r: 27 },
+  { id: "714", name: "Käsesemmel", p: 2, c: 1, r: 28 },
+  { id: "770", name: "Käse-Speck-Stangerl", p: 2, c: 1, r: 29 },
+  { id: "162", name: "Käsestangerl", p: 2, c: 1, r: 30 },
+  { id: "8684", name: "Käswurst geschnitten", p: 2, c: 1, r: 31 },
+  { id: "1694", name: "Käswurstsemmel", p: 2, c: 1, r: 32 },
+  { id: "785", name: "Knoblauchdressing", p: 2, c: 1, r: 33 },
+  { id: "743", name: "Kornkäseweckerl", p: 2, c: 1, r: 34 },
+  { id: "11100", name: "Kräuteraufstich 500g", p: 2, c: 1, r: 35 },
+  { id: "710", name: "Laugenkipferl", p: 2, c: 1, r: 36 },
+  { id: "13424", name: "Mohnstriezel mit Schinkenspeck", p: 2, c: 1, r: 37 },
+  { id: "715", name: "Mozzarellaciabatta", p: 2, c: 1, r: 38 },
+  { id: "1770", name: "Pizzasnack Mag", p: 2, c: 1, r: 39 },
+  { id: "1771", name: "Pizzasnack Salami", p: 2, c: 1, r: 40 },
+  { id: "13457", name: "planted chicken-Focaccia Bun", p: 2, c: 1, r: 41 },
+  { id: "8699", name: "Plattenkäse 1kg", p: 2, c: 1, r: 42 },
+  { id: "1949", name: "Quinoasalat mit Kürbis", p: 2, c: 1, r: 43 },
+  { id: "1618", name: "Salatsackerl 500g (Portion)", p: 2, c: 1, r: 44 },
+  { id: "705", name: "Schafskäse-Oliven Ciabatta", p: 2, c: 1, r: 45 },
+  { id: "606", name: "Schinkensemmel", p: 2, c: 1, r: 46 },
+  { id: "8691", name: "Schönbrunnerschinken 500g", p: 2, c: 1, r: 47 },
+  { id: "8716", name: "Speck 1kg", p: 2, c: 1, r: 48 },
+  { id: "1715", name: "Sonnenlaberl mit Beinschinken", p: 2, c: 1, r: 49 },
+  { id: "672", name: "TK: Ciabatta gratiniert Mozzarella (TK:672)", p: 2, c: 1, r: 50 },
+  { id: "671", name: "TK: Ciabatta gratiniert Salami (TK:671)", p: 2, c: 1, r: 51 },
+  { id: "561", name: "TK: Spinattascherl (TK: 561)", p: 2, c: 1, r: 52 },
+  { id: "425", name: "TK: Tomaten-Käsetasch (TK:425)", p: 2, c: 1, r: 53 },
+  { id: "707", name: "Wienerwurstsemmel", p: 2, c: 1, r: 54 },
+  { id: "741", name: "Wr. Wurst (1 Stk)", p: 2, c: 1, r: 55 }
+];
+
+// 状態管理
+let quantities = {};
+let currentTab = 'entered';
+let mediaRecorder = null;
+let audioChunks = [];
+let isRecording = false;
+
+// デフォルト座標キャリブレーション (A4: 210mm x 297mm)
+const DEFAULT_CAL = { leftX: 90.0, rightX: 168.0, topY: 36.5, rowH: 4.18 };
+let cal = JSON.parse(localStorage.getItem('wf_cal')) || { ...DEFAULT_CAL };
+
+// IndexedDB でテンプレート画像を永続化
+const DB_NAME = 'WarenflussDB';
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = e => e.target.result.createObjectStore('images');
+    req.onsuccess = e => resolve(e.target.result);
+    req.onerror = e => reject(e);
+  });
+}
+
+async function saveTemplateImage(pageNum, input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const db = await openDB();
+    const tx = db.transaction('images', 'readwrite');
+    tx.objectStore('images').put(reader.result, 'page' + pageNum);
+    updateImageBadges();
+  };
+  reader.readAsDataURL(file);
+}
+
+async function getTemplateImage(pageNum) {
+  const db = await openDB();
+  return new Promise(resolve => {
+    const tx = db.transaction('images', 'readonly');
+    const req = tx.objectStore('images').get('page' + pageNum);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+}
+
+async function updateImageBadges() {
+  const p1 = await getTemplateImage(1);
+  const p2 = await getTemplateImage(2);
+  document.getElementById('p1Status').textContent = p1 ? '✅ 登録済' : '未登録';
+  document.getElementById('p2Status').textContent = p2 ? '✅ 登録済' : '未登録';
+}
+
+// ==========================================
+// 音声録音 & Gemini API 解析
+// ==========================================
+async function toggleRecording() {
+  const apiKey = localStorage.getItem('wf_api_key');
+  if (!apiKey) {
+    alert('先に右上の「⚙️ 設定・画像登録」からGemini APIキーを設定してください。');
+    openSettings();
+    return;
+  }
+
+  if (!isRecording) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaRecorder = new MediaRecorder(stream);
+      audioChunks = [];
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+      mediaRecorder.onstop = () => {
+        stream.getTracks().forEach(t => t.stop());
+        processAudioWithGemini(new Blob(audioChunks, { type: mediaRecorder.mimeType }));
+      };
+      mediaRecorder.start();
+      isRecording = true;
+      document.getElementById('recBtn').classList.add('recording');
+      document.getElementById('recIcon').textContent = '⏹️';
+      document.getElementById('recLabel').textContent = '停止して解析';
+      document.getElementById('statusText').textContent = '🔴 録音中... 商品名と個数を話してください';
+    } catch (err) {
+      alert('マイクの使用が許可されていません: ' + err.message);
+    }
+  } else {
+    mediaRecorder.stop();
+    isRecording = false;
+    document.getElementById('recBtn').classList.remove('recording');
+    document.getElementById('recIcon').textContent = '⏳';
+    document.getElementById('recLabel').textContent = 'AI解析中...';
+    document.getElementById('statusText').textContent = '🤖 Geminiが音声を解析・商品マッピング中...';
+  }
+}
+
+async function processAudioWithGemini(audioBlob) {
+  const apiKey = localStorage.getItem('wf_api_key');
+  const reader = new FileReader();
+  reader.readAsDataURL(audioBlob);
+  reader.onloadend = async () => {
+    const base64Audio = reader.result.split(',')[1];
+    const mimeType = audioBlob.type || 'audio/webm';
+
+    // 商品リストをコンパクトな文字列化
+    const catalogText = PRODUCTS.map(p => `${p.id}:${p.name}`).join('\n');
+
+    const prompt = `あなたはオーストリアのベーカリー（Ströck等）の在庫カウントアシスタントです。
+添付の音声には、店員が売り場の売れ残り商品の名前（ドイツ語・オーストリア方言・日本語カタカナ発音混じり）と数量を読み上げた内容が録音されています。
+店舗のBGMや周囲の話し声などの雑音は無視し、話者のカウント音声のみを抽出してください。
+
+以下の商品マスターリスト（ID:商品名）から最も一致する商品を特定し、数量をJSON配列で返してください。
+言い間違いや略称（例：「コーンシュピッツ」→「Bio-Kornspitz」、「トップフェンゴラッチェ」→「Topfengolatsche」、「ゼンメル」→「Bio-Semmel」など）は文脈から最も近い商品IDに補正してください。
+同じ商品が複数回言及された場合は合算してください。
+
+【商品マスターリスト】
+${catalogText}
+
+出力フォーマット（純粋なJSON配列のみ。Markdownのコードブロックは不要）：
+[{"id": "商品ID", "qty": 数値}]`;
+
+    try {
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: mimeType, data: base64Audio } }
+            ]
+          }],
+          generationConfig: {
+            response_mime_type: "application/json",
+            temperature: 0.1
+          }
+        })
+      });
+
+      const data = await response.json();
+      if (data.error) throw new Error(data.error.message);
+
+      const rawText = data.candidates[0].content.parts[0].text;
+      const parsed = JSON.parse(rawText);
+
+      let addedCount = 0;
+      parsed.forEach(item => {
+        if (PRODUCTS.some(p => p.id === item.id) && item.qty > 0) {
+          quantities[item.id] = (quantities[item.id] || 0) + Number(item.qty);
+          addedCount++;
+        }
+      });
+
+      document.getElementById('statusText').textContent = `✅ ${addedCount}品目を認識・追加しました！続けて録音もできます。`;
+      setTab('entered');
+    } catch (err) {
+      console.error(err);
+      document.getElementById('statusText').textContent = '❌ 解析エラー: ' + err.message;
+    } finally {
+      document.getElementById('recIcon').textContent = '🎙️';
+      document.getElementById('recLabel').textContent = '追加録音';
+    }
+  };
+}
+
+// ==========================================
+// UI レンダリング & 数量調整
+// ==========================================
+function setTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+  if (tab === 'entered') document.getElementById('tabEntered').classList.add('active');
+  if (tab === 'p1') document.getElementById('tabP1').classList.add('active');
+  if (tab === 'p2') document.getElementById('tabP2').classList.add('active');
+  renderList();
+}
+
+function updateQty(id, delta) {
+  const next = (quantities[id] || 0) + delta;
+  if (next <= 0) {
+    delete quantities[id];
+  } else {
+    quantities[id] = next;
+  }
+  renderList();
+}
+
+function renderList() {
+  const query = document.getElementById('searchInput').value.toLowerCase().trim();
+  const listEl = document.getElementById('itemList');
+  listEl.innerHTML = '';
+
+  const enteredIds = Object.keys(quantities);
+  document.getElementById('enteredCount').textContent = enteredIds.length;
+
+  let filtered = PRODUCTS;
+  if (query) {
+    filtered = PRODUCTS.filter(p => p.name.toLowerCase().includes(query) || p.id.toLowerCase().includes(query));
+  } else if (currentTab === 'entered') {
+    filtered = PRODUCTS.filter(p => quantities[p.id] > 0);
+  } else if (currentTab === 'p1') {
+    filtered = PRODUCTS.filter(p => p.p === 1);
+  } else if (currentTab === 'p2') {
+    filtered = PRODUCTS.filter(p => p.p === 2);
+  }
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div style="text-align:center; color:var(--text-muted); padding:30px;">該当する商品がありません</div>`;
+    return;
+  }
+
+  filtered.forEach(p => {
+    const qty = quantities[p.id] || 0;
+    const row = document.createElement('div');
+    row.className = 'item-row' + (qty > 0 ? ' has-qty' : '');
+    row.innerHTML = `
+      <div class="item-info">
+        <div class="item-art">Art.Nr: ${p.id.replace('_p1','').replace('_p2','')} (${p.p === 1 ? '表' : '裏'})</div>
+        <div class="item-name">${p.name}</div>
+      </div>
+      <div class="qty-controls">
+        <button class="qty-btn" onclick="updateQty('${p.id}', -1)">−</button>
+        <div class="qty-val">${qty}</div>
+        <button class="qty-btn" onclick="updateQty('${p.id}', 1)">＋</button>
+      </div>
+    `;
+    listEl.appendChild(row);
+  });
+}
+
+function clearAll() {
+  if (confirm('入力した数量をすべてリセットしますか？')) {
+    quantities = {};
+    renderList();
+  }
+}
+
+// ==========================================
+// PDF オーバーレイ生成
+// ==========================================
+async function generatePDF() {
+  const p1Img = await getTemplateImage(1);
+  const p2Img = await getTemplateImage(2);
+
+  if (!p1Img || !p2Img) {
+    alert('用紙の画像（表面・裏面）が登録されていません。「⚙️ 設定・画像登録」から写真を2枚登録してください。');
+    openSettings();
+    return;
+  }
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+  // 描画設定（見やすい太字フォント）
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(0, 0, 0);
+
+  // --- 1ページ目 (表面) ---
+  doc.addImage(p1Img, 'JPEG', 0, 0, 210, 297);
+  PRODUCTS.filter(p => p.p === 1 && quantities[p.id] > 0).forEach(p => {
+    const x = p.c === 0 ? cal.leftX : cal.rightX;
+    const y = cal.topY + (p.r * cal.rowH);
+    doc.text(String(quantities[p.id]), x, y, { align: 'center' });
+  });
+
+  // --- 2ページ目 (裏面) ---
+  doc.addPage();
+  doc.addImage(p2Img, 'JPEG', 0, 0, 210, 297);
+  PRODUCTS.filter(p => p.p === 2 && quantities[p.id] > 0).forEach(p => {
+    const x = p.c === 0 ? cal.leftX : cal.rightX;
+    const y = cal.topY + (p.r * cal.rowH);
+    doc.text(String(quantities[p.id]), x, y, { align: 'center' });
+  });
+
+  const today = new Date().toISOString().slice(0, 10);
+  doc.save(`Warenflussliste_${today}.pdf`);
+}
+
+// ==========================================
+// 設定モーダル管理
+// ==========================================
+function openSettings() {
+  document.getElementById('apiKeyInput').value = localStorage.getItem('wf_api_key') || '';
+  document.getElementById('calLeftX').value = cal.leftX;
+  document.getElementById('calRightX').value = cal.rightX;
+  document.getElementById('calTopY').value = cal.topY;
+  document.getElementById('calRowH').value = cal.rowH;
+  updateImageBadges();
+  document.getElementById('settingsModal').classList.add('open');
+}
+
+function saveSettings() {
+  const key = document.getElementById('apiKeyInput').value.trim();
+  if (key) localStorage.setItem('wf_api_key', key);
+
+  cal = {
+    leftX: parseFloat(document.getElementById('calLeftX').value) || DEFAULT_CAL.leftX,
+    rightX: parseFloat(document.getElementById('calRightX').value) || DEFAULT_CAL.rightX,
+    topY: parseFloat(document.getElementById('calTopY').value) || DEFAULT_CAL.topY,
+    rowH: parseFloat(document.getElementById('calRowH').value) || DEFAULT_CAL.rowH,
+  };
+  localStorage.setItem('wf_cal', JSON.stringify(cal));
+  document.getElementById('settingsModal').classList.remove('open');
+}
+
+function resetCalibration() {
+  cal = { ...DEFAULT_CAL };
+  document.getElementById('calLeftX').value = cal.leftX;
+  document.getElementById('calRightX').value = cal.rightX;
+  document.getElementById('calTopY').value = cal.topY;
+  document.getElementById('calRowH').value = cal.rowH;
+}
+
+// 初期化
+renderList();
+</script>
+</body>
+</html>
